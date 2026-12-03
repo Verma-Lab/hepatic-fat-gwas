@@ -1,0 +1,2 @@
+trait1	trait2	rg	se	ci95_low	ci95_high	p	h2_trait1	h2_se_trait1	h2_z_trait1	h2_trait2	h2_se_trait2	h2_z_trait2	gcov_int	gcov_int_se	pdff_h2_single_trait	flag	note
+PMBB_EUR_SL_INT_r2_0.7	UKB_MRI_PDFF_GCST90994130	1.9726	nan	nan	nan	nan	0.0079	0.0457	0.1728665207877462	0.2803	0.0427	6.56440281030445	0.0099	0.0071	0.2897 (0.0407)	PMBB SL INT h2 z = 0.17 < 2: rg unreliable	PDFF GWAS is BMI-adjusted; PMBB GWAS is not

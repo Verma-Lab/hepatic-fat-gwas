@@ -7,10 +7,12 @@
 # Usage (from scripts/ldsc/, on a compute node or via bsub):
 #   ./run_ldsc_h2_eur_oct2026.sh                                                    # SL_transformed_saige145_bed
 #   ./run_ldsc_h2_eur_oct2026.sh SL_transformed_saige145_bed SL_untransformed_saige145_bed
+#   SUFFIX=r2_0.7 ./run_ldsc_h2_eur_oct2026.sh SL_transformed      # reads PMBB_EUR.hepatic_fat.gwas.saige.r2_0.7.gz
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RUNS=("${@:-SL_transformed_saige145_bed}")
+SUFFIX="${SUFFIX:-}"     # optional sumstats suffix (e.g. r2_0.7 from filter_sumstats_r2.py); also added to output names
 
 GWAS_ROOT="/project/verma_shared/projects/Liver_IDPs/analyses/hepatic_fat_gwas_oct2026"
 WORK_DIR="/home/agaro/ldsc_heritability_outputs/oct2026_EUR"     # /home, as in the Feb run (shared volume was full)
@@ -24,8 +26,8 @@ LD_PANEL="/project/verma_shared/projects/LDSC/AOU_Genetic_Corr_Files/1KG_LD/EUR/
 mkdir -p "${WORK_DIR}"/{pre_munge,munged,clean,output}
 
 for run in "${RUNS[@]}"; do
-  key="${run}_EUR"
-  raw_file="${GWAS_ROOT}/${run}/PMBB_EUR/Sumstats/PMBB_EUR.hepatic_fat.gwas.saige.gz"
+  key="${run}_EUR${SUFFIX:+_${SUFFIX}}"
+  raw_file="${GWAS_ROOT}/${run}/PMBB_EUR/Sumstats/PMBB_EUR.hepatic_fat.gwas.saige${SUFFIX:+.${SUFFIX}}.gz"
   echo "=== ${key} ==="
   if [[ ! -f "${raw_file}" ]]; then
     echo "[ERROR] Missing: ${raw_file}"; exit 1
@@ -45,6 +47,7 @@ for run in "${RUNS[@]}"; do
   # 3. relabel SNP IDs to the LD panel's chr:pos:a1:a2 IDs (either allele order), drop bad Z
   clean_file="${WORK_DIR}/clean/${key}.clean.sumstats.gz"
   python3 "${SCRIPT_DIR}/relabel_and_clean_oct2026.py" "${munged_prefix}.sumstats.gz" "${clean_file}" "${LD_PANEL}"
+  [[ -s "${clean_file}" ]] || { echo "[ERROR] relabel step wrote no output: ${clean_file}"; exit 1; }
 
   # 4. h2 against the EUR 1000G LD scores
   "${LDSC39_PYTHON}" "${LDSC_TOOLS}/ldsc.py" \
