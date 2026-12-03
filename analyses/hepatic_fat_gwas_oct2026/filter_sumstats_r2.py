@@ -7,6 +7,8 @@ with imputation_r2 = NA. Output goes next to each input file.
 
 Run with:
     python3 filter_sumstats_r2.py <run_dir> [--r2 0.7]
+Sex-stratified run (cohorts PMBB_EUR_F, ...):
+    python3 filter_sumstats_r2.py <run_dir> --cohorts EUR_F EUR_M AFR_F AFR_M
 """
 import argparse
 import glob
@@ -20,6 +22,8 @@ parser = argparse.ArgumentParser()
 parser.add_argument("run_dir", help="pipeline run folder holding PMBB_{EUR,AFR}.hepatic_fat.gwas.saige.gz")
 parser.add_argument("--r2", type=float, default=0.7)
 parser.add_argument("--sites_glob", default=SITES_GLOB)
+parser.add_argument("--cohorts", nargs="+", default=["EUR", "AFR"],
+                    help="cohort suffixes, i.e. files PMBB_<cohort>.hepatic_fat.gwas.saige.gz (default: EUR AFR)")
 args = parser.parse_args()
 
 
@@ -31,7 +35,7 @@ def find_sumstats(anc):
     return hits[0]
 
 
-paths = {anc: find_sumstats(anc) for anc in ("EUR", "AFR")}
+paths = {anc: find_sumstats(anc) for anc in args.cohorts}
 wanted = set()
 for anc, path in paths.items():
     print(f"{anc}: {path}")
