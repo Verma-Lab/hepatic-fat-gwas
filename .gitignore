@@ -307,3 +307,29 @@ analyses/hepatic_fat_gwas_oct2026/old_noadjTRUE/
 
 # Jan 2026 GWAS sumstats (large, regenerable)
 analyses/hepatic_fat_gwas_jan2026/**/Sumstats/
+
+# Nov 2026 sex-stratified SAIGE outputs (regenerable)
+analyses/hepatic_fat_gwas_sex_stratified_nov2026/**/Plots/
+analyses/hepatic_fat_gwas_sex_stratified_nov2026/**/Summary/
+analyses/hepatic_fat_gwas_sex_stratified_nov2026/**/Annotations/
+analyses/hepatic_fat_gwas_sex_stratified_nov2026/**/Sumstats/
+analyses/hepatic_fat_gwas_sex_stratified_nov2026/**/SAIGE_GWAS_Report.zip
+
+# GWAMA meta-analysis outputs (large, regenerable)
+analyses/**/Meta/*.gz
+analyses/**/Meta/pheno_summaries_meta*.csv
+
+# R²-filtered sumstats (*.gwas.saige.gz rule doesn't match these)
+*.saige.r2_0.7.gz
+
+# External sumstats downloaded from the GWAS Catalog
+analyses/hepatic_fat_gwas_oct2026/genetic_correlation/GCST*.tsv.gz
+
+# Participant-level cohort file (person_id + ancestry/sex)
+covariates/*cohort_sets*.csv
+
+# Menopause rerun outputs (may include per-woman rows)
+analyses/menopause_rerun_*/
+
+# Aim 2C aggregate tables (pending Anurag's OK, like phenotyping/mad_check)
+phenotyping/menopause_2C_numbers*/
