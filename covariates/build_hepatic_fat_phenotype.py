@@ -10,6 +10,8 @@ Run with (writes all 8 files):
     python3 build_hepatic_fat_phenotype.py
 Rebuild one phenotype and/or transform (still writes both EUR and AFR):
     python3 build_hepatic_fat_phenotype.py --phenotype SL --transform untransformed
+Sex-stratified files (transform within ancestry x phase x sex; also writes EUR + AFR stacked files):
+    python3 build_hepatic_fat_phenotype.py --phenotype SL --transform transformed --by_sex
 """
 import argparse
 import sys
@@ -47,6 +49,7 @@ PCS = [f"PC{i}" for i in range(1, 6)]
 # Covariate file columns (2026-4.0 uses lowercase); written out as Sample_age, Sex, batch.
 # batch = genotyping batch (1/2/3), a categorical covariate (decided 2026-10-12).
 COVARIATE_COLS = ["person_id", "batch", "sequenced_gender", "sample_age"]
+SEXES = [(1, "M"), (2, "F")]         # Sex coding written to the files (1 = male, 2 = female)
 PHENO_COL = "hepatic_fat"            # must match the SAIGE config
 RAW_COL = "hepatic_fat_raw_HU"
 
@@ -287,9 +290,9 @@ def plot_histograms(final, tag, transform, plot_dir):
     plt.close(fig)
 
 
-def write_file(final, phenotype, transform, ancestry, plot_dir, n_missing_batch):
-    """Transform within phase (this ancestry only), write the CSV, log the summary."""
-    tag = f"{phenotype}_{transform}_{ancestry}"
+def write_file(final, phenotype, transform, ancestry, plot_dir, n_missing_batch, sex=None):
+    """Transform within phase (this ancestry, and this sex if given), write the CSV, log the summary."""
+    tag = f"{phenotype}_{transform}_{ancestry}" + (f"_{sex}" if sex else "")
     out = final.copy()
     if transform == "transformed":
         out["phenotype"] = out.groupby("phase")["phenotype_raw"].transform(rank_norm)
@@ -309,6 +312,8 @@ def write_file(final, phenotype, transform, ancestry, plot_dir, n_missing_batch)
     print("phase_category:", out["phase_category"].value_counts().to_dict())
     print("batch:", out["batch"].value_counts().sort_index().to_dict())
     print(f"Females (Sex=2): {(out['Sex'] == 2).sum():,}  |  Males (Sex=1): {(out['Sex'] == 1).sum():,}")
+    raw_stats = out.groupby("phase_pv")[RAW_COL].agg(["mean", "std"]).round(2)
+    print("Raw HU mean/SD per phase:\n" + raw_stats.to_string())
     if transform == "transformed":
         stats = out.groupby("phase_pv")[PHENO_COL].agg(["mean", "std"]).round(3)
         print("Transformed mean/SD per phase (expect ~0 / ~1):\n" + stats.to_string())
@@ -316,8 +321,9 @@ def write_file(final, phenotype, transform, ancestry, plot_dir, n_missing_batch)
     return out
 
 
-def build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusion_ids, ancestry_pcs, plot_dir):
-    section(f"Phenotype {phenotype}")
+def build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusion_ids, ancestry_pcs, plot_dir,
+          by_sex=False):
+    section(f"Phenotype {phenotype}" + (" (by sex)" if by_sex else ""))
     counts = []
 
     study = study_level(qc, phenotype)
@@ -357,6 +363,7 @@ def build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusi
     print("\nCounts at each step (person-level steps: n_studies = studies behind each person's value):")
     print(pd.DataFrame(counts).to_string(index=False))
 
+    stacked = {t: [] for t in transforms}
     for ancestry, pcs in ancestry_pcs.items():
         sub = merged[in_anc[ancestry]].merge(pcs, on="person_id", how="inner")
         anc_counts = count_rows(f"8. {ancestry} + PCs merged", sub, person_level=True)
@@ -367,14 +374,30 @@ def build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusi
         anc_counts += count_rows(f"9. {ancestry} after missing-value drop (final)", final, person_level=True)
         print(f"\n{ancestry}:\n" + pd.DataFrame(anc_counts).to_string(index=False))
 
-        written = {t: write_file(final, phenotype, t, ancestry, plot_dir, n_missing_batch) for t in transforms}
-        if len(written) == 2:
-            u, t = written["untransformed"], written["transformed"]
-            same = len(u) == len(t) and u["person_id"].tolist() == t["person_id"].tolist()
-            print(f"\nUntransformed vs transformed ({phenotype}, {ancestry}): n {len(u):,} vs {len(t):,}, "
-                  f"IDs {'identical' if same else 'DIFFER'}")
-            if not same:
-                sys.exit("Untransformed and transformed files differ in people -- this should not happen")
+        strata = [(final[final["Sex"] == code], label) for code, label in SEXES] if by_sex else [(final, None)]
+        for data, sex in strata:
+            written = {t: write_file(data, phenotype, t, ancestry, plot_dir, n_missing_batch, sex=sex)
+                       for t in transforms}
+            for t, out in written.items():
+                stacked[t].append(out.assign(_sex=sex))
+            if len(written) == 2:
+                u, t = written["untransformed"], written["transformed"]
+                same = len(u) == len(t) and u["person_id"].tolist() == t["person_id"].tolist()
+                print(f"\nUntransformed vs transformed ({phenotype}, {ancestry}{', ' + sex if sex else ''}): "
+                      f"n {len(u):,} vs {len(t):,}, IDs {'identical' if same else 'DIFFER'}")
+                if not same:
+                    sys.exit("Untransformed and transformed files differ in people -- this should not happen")
+
+    # By sex: also write the EUR + AFR stacked files the pipeline reads (data_csv), one per sex
+    # and one with both sexes (each person keeps the value transformed within their own sex).
+    if by_sex:
+        for t, parts in stacked.items():
+            allp = pd.concat(parts, ignore_index=True)
+            for sex in [label for _, label in SEXES] + [None]:
+                d = allp if sex is None else allp[allp["_sex"] == sex]
+                name = f"hepatic_fat_pheno_{phenotype}_{t}_bysex{'_' + sex if sex else ''}_EUR_AFR.csv"
+                d.drop(columns="_sex").to_csv(OUTPUT_DIR / name, sep=",", index=False, na_rep="NA")
+                print(f"Stacked: {name} ({len(d):,} people)")
 
 
 # ============================================================================
@@ -384,6 +407,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--phenotype", choices=["SL", "liver"], help="only this phenotype (default: both)")
     parser.add_argument("--transform", choices=["untransformed", "transformed"], help="only this transform (default: both)")
+    parser.add_argument("--by_sex", action="store_true",
+                        help="write sex-stratified files instead (transform within ancestry x phase x sex)")
     args = parser.parse_args()
     phenotypes = [args.phenotype] if args.phenotype else ["SL", "liver"]
     transforms = [args.transform] if args.transform else ["untransformed", "transformed"]
@@ -402,7 +427,8 @@ def main():
     exclusion_ids = load_exclusion_ids()
 
     for phenotype in phenotypes:
-        build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusion_ids, ancestry_pcs, plot_dir)
+        build(phenotype, transforms, studies_clip_only, qc, geno_ids, covar, exclusion_ids, ancestry_pcs, plot_dir,
+              by_sex=args.by_sex)
 
 
 if __name__ == "__main__":
